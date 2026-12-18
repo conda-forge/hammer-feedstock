@@ -21,7 +21,7 @@ source:
     - iobuffer_save_to_file_bytes.patch
 
 build:
-  number: 1
+  number: 2
   skip:
     - win
     - ppc64le
