@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chris Burr <chrisburr73@gmail.com>
+Date: Fri, 18 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Use the Python IntEnums for RecordType, WTerm and PAction
+ with PyROOT too
+
+ROOT 6.42 replaced PyROOT's cppyy backend with cppjit (CppInterOp), which
+resolves the real underlying type of an enum. Hammer::RecordType is declared
+'enum RecordType : char', so its values now derive from str instead of int and
+chr(RecordType.EVENT) in demo02.py/demo04.py raises
+"TypeError: 'RecordType' object cannot be interpreted as an integer".
+Looking the enums up through ROOT.Hammer also makes TCling try to autoload
+libpyHammer.so by its bare name, which is not on the library search path, and
+print "failure loading library libpyHammer.so for Hammer::RecordType".
+
+The standalone cppyy bindings already avoid this with IntEnums that mirror the
+C++ definitions. Move them to a backend-neutral module and use them for the
+ROOT bindings as well. C++ functions taking these enums accept them with both
+ROOT 6.38 and 6.42.
+---
+ pyext/wrapper_cppyy/CMakeLists.txt      |  1 +
+ pyext/wrapper_cppyy/__init__.py         |  6 ++---
+ pyext/wrapper_cppyy/_enums.py           | 32 +++++++++++++++++++++++++
+ pyext/wrapper_cppyy/cppyy_pythonizer.py | 24 +------------------
+ 4 files changed, 37 insertions(+), 26 deletions(-)
+ create mode 100644 pyext/wrapper_cppyy/_enums.py
+
+diff --git a/pyext/wrapper_cppyy/CMakeLists.txt b/pyext/wrapper_cppyy/CMakeLists.txt
+index d363316..c6b0518 100644
+--- a/pyext/wrapper_cppyy/CMakeLists.txt
++++ b/pyext/wrapper_cppyy/CMakeLists.txt
+@@ -103,6 +103,7 @@ else()
+     set(ModuleFiles "${ModuleFiles};${CMAKE_CURRENT_SOURCE_DIR}/cppyy_pythonizer.py")
+ endif()
+ 
++set(ModuleFiles "${ModuleFiles};${CMAKE_CURRENT_SOURCE_DIR}/_enums.py")
+ set(ModuleFiles "${ModuleFiles};${CMAKE_CURRENT_BINARY_DIR}/_hammer_config.py")
+ 
+ set(PackageFiles "${CMAKE_CURRENT_SOURCE_DIR}/MANIFEST.in"
+diff --git a/pyext/wrapper_cppyy/__init__.py b/pyext/wrapper_cppyy/__init__.py
+index f69f4c7..69cd79c 100644
+--- a/pyext/wrapper_cppyy/__init__.py
++++ b/pyext/wrapper_cppyy/__init__.py
+@@ -51,12 +51,12 @@ if _HAMMER_USE_ROOT:
+         ROOT.gSystem.Load(_lib)  # type: ignore[possibly-unbound]
+         from ROOT.Hammer import (  # type: ignore[import-not-found]
+             PID, BinContents, FourMomentum, Hammer,
+-            HistoInfo, IOBuffer, IOBuffers, Log, PAction,
+-            Particle, Process, RecordType, RootIOBuffer,
+-            WTerm)
++            HistoInfo, IOBuffer, IOBuffers, Log,
++            Particle, Process, RootIOBuffer)
+     except Exception as e:
+         raise RuntimeError(f"Failed to load Hammer ROOT bindings: {e}") from e
+     from . import root_pythonizer  # noqa: F401
++    from ._enums import RecordType, WTerm, PAction  # noqa: F401
+ else:
+     try:
+         _include_dir = path.join(_HAMMER_INSTALL_PREFIX, "include")
+diff --git a/pyext/wrapper_cppyy/_enums.py b/pyext/wrapper_cppyy/_enums.py
+new file mode 100644
+index 0000000..d2239ce
+--- /dev/null
++++ b/pyext/wrapper_cppyy/_enums.py
+@@ -0,0 +1,32 @@
++#**** This file is a part of the HAMMER library
++#**** Copyright (C) 2016 - 2026 The HAMMER Collaboration
++#**** HAMMER is licensed under version 3 of the GPL; see COPYING for details
++#**** Please note the MCnet academic guidelines; see GUIDELINES for details
++
++from enum import IntEnum
++
++
++# C++ enum values are not reliably exposed as Python integers. Standalone cppyy
++# does not do it, and neither does PyROOT from ROOT 6.42 (cppjit), which derives
++# `enum RecordType : char` from str. They then can't be used with chr(), list
++# indices, or other integer-expecting builtins. These IntEnums mirror the C++
++# definitions, make all backends behave consistently, and are accepted wherever
++# a C++ function takes the corresponding enum.
++
++class RecordType(IntEnum):  # enum RecordType : char (IOTypes.hh)
++    UNDEFINED = ord('u')
++    HEADER = ord('b')
++    EVENT = ord('e')
++    HISTOGRAM = ord('h')
++    RATE = ord('r')
++    HISTOGRAM_DEFINITION = ord('d')
++
++class WTerm(IntEnum):  # enum class WTerm : uint8_t (IndexTypes.hh)
++    COMMON = 0
++    NUMERATOR = 1
++    DENOMINATOR = 2
++
++class PAction(IntEnum):  # enum class PAction : uint8_t (Hammer.hh)
++    ALL = 0
++    WEIGHTS = 1
++    HISTOGRAMS = 2
+diff --git a/pyext/wrapper_cppyy/cppyy_pythonizer.py b/pyext/wrapper_cppyy/cppyy_pythonizer.py
+index e02bc30..0a4e220 100644
+--- a/pyext/wrapper_cppyy/cppyy_pythonizer.py
++++ b/pyext/wrapper_cppyy/cppyy_pythonizer.py
+@@ -3,33 +3,11 @@
+ #**** HAMMER is licensed under version 3 of the GPL; see COPYING for details
+ #**** Please note the MCnet academic guidelines; see GUIDELINES for details
+ 
+-from enum import IntEnum
+-
+ from cppyy.gbl import Hammer  # type: ignore[import-not-found]
+ from cppyy._pythonization import add_pythonization  # type: ignore[import-not-found]
+ 
+ 
+-# C++ enum values are not exposed as Python integers by standalone cppyy, so they
+-# can't be used with chr(), list indices, or integer-expecting builtins. These
+-# IntEnums mirror the C++ definitions and make both backends behave consistently.
+-
+-class RecordType(IntEnum):  # enum RecordType : char (IOTypes.hh)
+-    UNDEFINED = ord('u')
+-    HEADER = ord('b')
+-    EVENT = ord('e')
+-    HISTOGRAM = ord('h')
+-    RATE = ord('r')
+-    HISTOGRAM_DEFINITION = ord('d')
+-
+-class WTerm(IntEnum):  # enum class WTerm : uint8_t (IndexTypes.hh)
+-    COMMON = 0
+-    NUMERATOR = 1
+-    DENOMINATOR = 2
+-
+-class PAction(IntEnum):  # enum class PAction : uint8_t (Hammer.hh)
+-    ALL = 0
+-    WEIGHTS = 1
+-    HISTOGRAMS = 2
++from ._enums import RecordType, WTerm, PAction  # noqa: F401 (re-exported)
+ 
+ 
+ def pythonize_four_momentum(klass, name):

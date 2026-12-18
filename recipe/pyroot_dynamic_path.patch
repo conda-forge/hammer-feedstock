@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chris Burr <chrisburr73@gmail.com>
+Date: Fri, 18 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Add the package directory to ROOT's dynamic library path
+
+libpyHammer is loaded by its full path from the Python package directory,
+but its rootmap and dictionary refer to it as plain libpyHammer.so/.dylib.
+With ROOT 6.42, resolving C++ signatures that mention Hammer::WTerm makes
+TCling autoload that bare name, which fails because the package directory is
+not on the library search path:
+
+  Error in <TInterpreter::TCling::AutoLoad>: failure loading library
+  libpyHammer.so for Hammer::WTerm
+
+Adding the directory to the dynamic path lets TSystem::Load find the
+already-loaded library, so the autoload succeeds silently.
+---
+ pyext/wrapper_cppyy/__init__.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/pyext/wrapper_cppyy/__init__.py b/pyext/wrapper_cppyy/__init__.py
+index 69cd79c..6bcd65a 100644
+--- a/pyext/wrapper_cppyy/__init__.py
++++ b/pyext/wrapper_cppyy/__init__.py
+@@ -48,6 +48,11 @@ if _HAMMER_USE_ROOT:
+         _include_dir = path.join(_HAMMER_INSTALL_PREFIX, "include")
+         if path.isdir(_include_dir):
+             ROOT.gInterpreter.AddIncludePath(_include_dir)  # type: ignore[possibly-unbound]
++        # The rootmap and dictionary name the library by its bare file name.
++        # Make it findable so that TCling's autoloading (e.g. when resolving
++        # Hammer::WTerm in a signature) sees it as already loaded instead of
++        # failing with "failure loading library libpyHammer.so".
++        ROOT.gSystem.AddDynamicPath(path.dirname(_lib))  # type: ignore[possibly-unbound]
+         ROOT.gSystem.Load(_lib)  # type: ignore[possibly-unbound]
+         from ROOT.Hammer import (  # type: ignore[import-not-found]
+             PID, BinContents, FourMomentum, Hammer,

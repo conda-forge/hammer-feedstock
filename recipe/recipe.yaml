@@ -19,6 +19,13 @@ source:
     - demo01root_python_literals.patch
     - demo01root_dangling_branch_addresses.patch
     - iobuffer_save_to_file_bytes.patch
+    # PyROOT >= 6.42 (cppjit) maps `enum RecordType : char` onto str, breaking
+    # chr(RecordType.X) in the examples; use the cppyy backend's IntEnums with
+    # ROOT too. Not yet reported upstream.
+    - pyroot_intenums.patch
+    # ROOT 6.42 autoloads libpyHammer by bare name when resolving Hammer::WTerm;
+    # put the package directory on its search path. Not yet reported upstream.
+    - pyroot_dynamic_path.patch
 
 build:
   number: 2
